@@ -90,6 +90,8 @@ export interface SeasonRow {
 export interface CurrentRow extends AiringFields {
   ratingKey: string
   sortOrder: number
+  /** 홈과 같이, sort_order 가 같을 때 나중 것이 앞이다. 없으면 0. */
+  createdAt?: number
   title: string | null
   year: number | null
   sectionId: number | null
@@ -151,6 +153,14 @@ export interface DisabledEntry extends AiringFields {
   airingLabel: string | null
 }
 
+/** 지우지 않고 남긴 행. `sortOrder` 는 요청 뒤에 붙인 뒤의 순서다. */
+export interface SkippedDelete extends DisabledEntry {
+  reason: string
+}
+
+const SKIP_DELETE_REASON =
+  '요청 중 맞추지 못한 항목이 있어 이 행은 지우지 않았습니다.'
+
 export interface FailedEntry {
   index: number
   title: string
@@ -177,6 +187,7 @@ export interface FeaturedSyncResult {
   enabled: SyncEnabled[]
   unchanged: SyncEntry[]
   disabled: DisabledEntry[]
+  skippedDeletes: SkippedDelete[]
   failed: FailedEntry[]
   unresolved: UnresolvedEntry[]
 }
@@ -623,17 +634,57 @@ export function buildFeaturedSyncPlan(
 
   const desiredSeries = new Set(seriesKeys)
   const desiredSeasons = new Set(seasonKeys)
-  const disabled = [
+  const removed = [
     ...snapshot.series
       .filter((row) => !desiredSeries.has(row.ratingKey))
-      .map((row) => disabledOf('series', row)),
+      .map((row) => ({ kind: 'series' as const, row })),
     ...snapshot.seasonFeatured
       .filter((row) => !desiredSeasons.has(row.ratingKey))
-      .map((row) => disabledOf('season', row)),
+      .map((row) => ({ kind: 'season' as const, row })),
   ]
+  // 홈과 같은 순서. sort_order 가 같으면 나중에 켠 행이 앞이다.
+  removed.sort(
+    (a, b) => a.row.sortOrder - b.row.sortOrder || (b.row.createdAt ?? 0) - (a.row.createdAt ?? 0),
+  )
+
+  const skipDeletes = failed.length > 0 || unresolved.length > 0
+  const disabled: DisabledEntry[] = []
+  const skippedDeletes: SkippedDelete[] = []
+  if (skipDeletes) {
+    // 요청이 0..length-1 을 차지한다. 남긴 행은 그 뒤에, 서로 간의 순서는 유지한다.
+    removed.forEach((entry, index) => {
+      const sortOrder = request.items.length + index
+      skippedDeletes.push({
+        ...disabledOf(entry.kind, entry.row),
+        sortOrder,
+        reason: SKIP_DELETE_REASON,
+      })
+      if (entry.row.sortOrder === sortOrder) return
+      const write: WriteRow = {
+        ratingKey: entry.row.ratingKey,
+        sortOrder,
+        airDays: entry.row.airDays,
+        airTime: entry.row.airTime,
+        channel: entry.row.channel,
+        scheduleLabel: entry.row.scheduleLabel,
+      }
+      if (entry.kind === 'series') seriesWrites.push(write)
+      else seasonWrites.push(write)
+    })
+  } else {
+    disabled.push(...removed.map((entry) => disabledOf(entry.kind, entry.row)))
+  }
 
   return {
-    result: { dryRun: request.dryRun, enabled, unchanged, disabled, failed, unresolved },
+    result: {
+      dryRun: request.dryRun,
+      enabled,
+      unchanged,
+      disabled,
+      skippedDeletes,
+      failed,
+      unresolved,
+    },
     seriesKeys,
     seasonKeys,
     seriesWrites,
@@ -679,6 +730,15 @@ function asText(value: unknown): string | null {
   return text ? text : null
 }
 
+function asTime(value: unknown): number {
+  if (value instanceof Date) return value.getTime()
+  if (typeof value === 'string' || typeof value === 'number') {
+    const time = new Date(value).getTime()
+    return Number.isNaN(time) ? 0 : time
+  }
+  return 0
+}
+
 function asInt(value: unknown): number | null {
   if (typeof value === 'number' && Number.isInteger(value)) return value
   if (typeof value === 'string' && /^-?\d+$/.test(value)) return Number(value)
@@ -695,6 +755,7 @@ function mapCurrent(row: Record<string, unknown>, season: number | null): Curren
   return {
     ratingKey: String(row.rating_key),
     sortOrder: asInt(row.sort_order) ?? 0,
+    createdAt: asTime(row.created_at),
     title: asText(row.title),
     year: asInt(row.year),
     sectionId: asInt(row.section_id),
@@ -725,14 +786,14 @@ async function loadSnapshot(client: Sql): Promise<Snapshot> {
         ORDER BY show_rating_key, season_index NULLS LAST, rating_key`,
     ),
     client.query(
-      `SELECT f.rating_key, f.sort_order, f.air_days, f.air_time, f.channel, f.schedule_label,
-              m.title, m.year, m.section_id
+      `SELECT f.rating_key, f.sort_order, f.created_at, f.air_days, f.air_time, f.channel,
+              f.schedule_label, m.title, m.year, m.section_id
          FROM featured_series f
          LEFT JOIN media_item m ON m.rating_key = f.rating_key`,
     ),
     client.query(
-      `SELECT f.rating_key, f.sort_order, f.air_days, f.air_time, f.channel, f.schedule_label,
-              se.season_index, m.title, m.year, m.section_id
+      `SELECT f.rating_key, f.sort_order, f.created_at, f.air_days, f.air_time, f.channel,
+              f.schedule_label, se.season_index, m.title, m.year, m.section_id
          FROM featured_season f
          LEFT JOIN season se ON se.rating_key = f.rating_key
          LEFT JOIN media_item m ON m.rating_key = se.show_rating_key`,
@@ -770,8 +831,11 @@ export async function runFeaturedSync(
     const snapshot = await loadSnapshot(client)
     const plan = buildFeaturedSyncPlan(parsed, snapshot)
     if (!parsed.dryRun) {
-      await retainOnly(client, 'featured_series', plan.seriesKeys)
-      await retainOnly(client, 'featured_season', plan.seasonKeys)
+      const skipDeletes = plan.result.failed.length > 0 || plan.result.unresolved.length > 0
+      if (!skipDeletes) {
+        await retainOnly(client, 'featured_series', plan.seriesKeys)
+        await retainOnly(client, 'featured_season', plan.seasonKeys)
+      }
       await upsert(client, 'featured_series', plan.seriesWrites)
       await upsert(client, 'featured_season', plan.seasonWrites)
     }

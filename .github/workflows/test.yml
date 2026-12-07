@@ -1,0 +1,26 @@
+name: Test
+
+# 배포(deploy.yml)와 분리한다. main 푸시는 배포 워크플로만 타고, 여기선 테스트를 돌리지 않는다.
+on:
+  pull_request:
+  push:
+    branches-ignore:
+      - main
+
+concurrency:
+  group: nuplex-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # docker/Dockerfile 의 web 빌드와 같은 Node 22.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npx tsc --noEmit
