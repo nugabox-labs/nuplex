@@ -873,6 +873,67 @@ export async function getFeaturedSeries(): Promise<LibraryItem[]> {
   return items.map((entry) => entry.item)
 }
 
+export interface NewEpisodes {
+  showRatingKey: string
+  showTitle: string
+  seasonTitle: string
+  /** 관리자가 연재 중으로 켠 작품 · 시즌인가 */
+  ongoing: boolean
+  /** 이 기간에 들어온 화 번호. 번호가 없는 화는 빠진다 */
+  episodes: number[]
+  count: number
+  latestAddedAt: string
+}
+
+/**
+ * 최근 N일 안에 새 화가 들어온 시즌. MCP 의 "연재 새 화" 가 읽는다(docs/MCP.md).
+ * 연재 중(featured_series · featured_season)인 것을 앞에 둔다.
+ */
+export async function getNewEpisodes(days: number, ongoingOnly = false, limit = 30): Promise<NewEpisodes[]> {
+  const rows = await query<{
+    show_rating_key: string
+    show_title: string
+    season_title: string | null
+    season_index: number | null
+    ongoing: boolean
+    episodes: (number | null)[]
+    count: string
+    latest: Date
+  }>(
+    `WITH grouped AS (
+       SELECT m.rating_key AS show_rating_key, m.title AS show_title,
+              se.title AS season_title, e.season_index,
+              (EXISTS (SELECT 1 FROM featured_series f WHERE f.rating_key = m.rating_key)
+                OR EXISTS (SELECT 1 FROM featured_season f WHERE f.rating_key = e.season_rating_key)
+              ) AS ongoing,
+              array_agg(e.episode_index ORDER BY e.episode_index) AS episodes,
+              count(*) AS count,
+              max(e.plex_added_at) AS latest
+         FROM episode e
+         JOIN media_item m ON m.rating_key = e.show_rating_key AND m.deleted_at IS NULL
+         LEFT JOIN season se ON se.rating_key = e.season_rating_key
+        WHERE e.deleted_at IS NULL
+          AND e.plex_added_at >= now() - make_interval(days => $1)
+        GROUP BY m.rating_key, m.title, se.title, e.season_index, e.season_rating_key
+     )
+     SELECT * FROM grouped
+      WHERE ongoing OR NOT $2::boolean
+      ORDER BY ongoing DESC, latest DESC
+      LIMIT $3`,
+    [days, ongoingOnly, limit],
+  )
+
+  return rows.map((row) => ({
+    showRatingKey: row.show_rating_key,
+    showTitle: row.show_title,
+    seasonTitle: seasonLabel(row.season_title ?? `Season ${row.season_index ?? ''}`, row.season_index),
+    ongoing: row.ongoing,
+    episodes: row.episodes.filter((n): n is number => n !== null),
+    count: Number(row.count),
+    latestAddedAt: row.latest.toISOString(),
+  }))
+}
+
 export interface AdminSeason {
   ratingKey: string
   title: string

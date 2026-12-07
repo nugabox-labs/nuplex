@@ -134,6 +134,26 @@ export async function verifyProfileEmail(id: number, email: string): Promise<boo
 }
 
 /**
+ * 이메일만으로 프로필을 찾는다. MCP(docs/MCP.md)는 프로필을 고르는 단계가 없어서
+ * 이메일이 곧 "누구인가" 다. 확인 규칙은 verifyProfileEmail 과 같다 — 켜진 프로필만,
+ * 관리자 보정값 우선, 대소문자 · 앞뒤 공백 무시.
+ */
+export async function findProfileByEmail(email: string): Promise<Profile | null> {
+  const wanted = email.trim().toLowerCase()
+  if (!wanted.includes('@')) return null
+
+  const row = await queryOne<ProfileRow>(
+    `${PROFILE_SELECT}
+      WHERE p.enabled = true
+        AND lower(coalesce(nullif(btrim(p.email_override), ''), btrim(a.email))) = $1
+      ORDER BY p.sort_order, p.id
+      LIMIT 1`,
+    [wanted],
+  )
+  return row ? toProfile(row) : null
+}
+
+/**
  * 쿠키에 담긴 지금 프로필. 선택 화면과 달리 enabled 를 따지지 않는다 —
  * 관리자가 잠깐 껐다고 이미 들어와 있는 사람의 화면이 깨지면 곤란하다.
  */

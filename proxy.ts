@@ -26,6 +26,13 @@ const PUBLIC_PATHS = [
   '/api/auth/logout',
   '/api/app/config',
   '/media/avatars',
+  // AI 에게 보내는 안내 페이지. AI 가 쿠키 없이 읽어야 한다. 라이브러리 내용은 없다.
+  '/ai',
+  // ChatGPT · Claude 커넥터(MCP). 쿠키가 없는 자리라 도구마다 이메일로 사람을 가린다(docs/MCP.md).
+  '/api/mcp',
+  // 커넥터가 OAuth 를 찾으러 오는 곳. /welcome 으로 돌리면 HTML 을 받아 헷갈려 한다 —
+  // 그냥 404 를 받아야 "인증 없음" 으로 붙는다.
+  '/.well-known',
 ]
 const ADMIN_PUBLIC_PATHS = ['/admin/login', '/api/admin/login']
 

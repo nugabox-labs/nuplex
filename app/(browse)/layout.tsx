@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers'
 import { Navbar } from '@/components/navbar'
+import { WebMcp } from '@/components/web-mcp'
 import { PROFILE_COOKIE, readProfileValue } from '@/lib/auth/session'
 import {
   FIXED_HOME_ROWS,
@@ -39,6 +40,8 @@ export default async function BrowseLayout({
         showAdminLink={profile?.isPlexAdmin ?? false}
       />
       <main>{children}</main>
+      {/* 브라우저 AI 에이전트에게 누플렉스 도구를 알린다(docs/MCP.md). 화면에는 아무것도 없다. */}
+      <WebMcp />
 
       {/* 동기화 시각은 보는 사람에게 쓸모가 없어 관리자 화면으로 옮겼다(AdminNav). */}
       <footer className="border-t border-border px-4 py-8 text-center text-sm md:px-8">

@@ -50,6 +50,8 @@ docs/ 전체를 읽지 말 것.
 - **관문은 프로필 하나다**: 열람용 공통 비밀번호는 없앴다. 입장 화면(`/welcome`)은
   아무것도 묻지 않고, 프로필을 처음 고를 때 그 사람의 가입 이메일을 한 번 확인해
   1년 쿠키에 담는다. "나가기" 를 누르기 전까지 다시 묻지 않는다.
+  ChatGPT · Claude 커넥터(`/api/mcp`)도 같은 이메일 하나로 가린다 — 키 · 비밀번호가 없으므로
+  관리자 권한이 필요한 도구를 거기 붙이지 않는다(`docs/MCP.md`).
 - **관리자 비밀번호는 별개다**(`ADMIN_PASSWORD`). 이메일만 맞히면 들어오는 자리라
   그걸로 알림까지 보낼 수 있으면 안 된다.
 - **연재 동기화 토큰**(`FEATURED_SYNC_TOKEN`)은 `PUT /api/admin/featured/sync` 만 받는다.
@@ -168,6 +170,7 @@ sync 워커는 포트를 열지 않는다.
 | `docs/SECURITY.md` | 비밀번호 · 세션 · 공개 범위를 손댈 때 |
 | `docs/NOTICES.md` | 알림 · 관리자 화면 · 프로필별 발송을 손댈 때 |
 | `docs/CHAT.md` | 채팅 · SSE 실시간 전송 · 채팅 푸시를 손댈 때 |
+| `docs/MCP.md` | ChatGPT · Claude 커넥터 · WebMCP(AI 도구)를 손댈 때 |
 | `docs/APP-INTEGRATION.md` | 앱(nuplex-app)과의 계약 · 푸시 페이로드를 손댈 때 |
 | `docs/FIREBASE-SETUP.md` | 푸시 자격증명을 설정할 때 |
 | `database/*.sql` | 스키마 확인. 마이그레이션은 파일명 순으로 한 번씩만 적용된다 |
