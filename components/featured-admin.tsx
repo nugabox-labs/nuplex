@@ -72,7 +72,8 @@ export function FeaturedAdmin() {
       <p className="text-sm text-muted-foreground">
         켠 작품이 홈 맨 위 <strong className="text-foreground">현재 연재 중인 시리즈</strong> 줄에
         나옵니다. 시즌이 여럿이면 작품을 눌러 펼친 뒤 시즌만 켤 수도 있습니다 — 그러면 홈에
-        작품명과 시즌명이 함께 나옵니다. 전체 {shows.length}편 · 연재 중 {featuredCount}편
+        작품명과 시즌명이 함께 나옵니다. 방영 문구는 동기화가 넣은 그대로 보이며, 이
+        화면에서는 고치지 않습니다. 전체 {shows.length}편 · 연재 중 {featuredCount}편
       </p>
 
       <div className="flex items-center gap-2 rounded-md border border-border bg-secondary/60 px-3 py-2">
@@ -133,6 +134,9 @@ export function FeaturedAdmin() {
                       <SectionTitle title={show.sectionTitle} />
                       {hasSeasons ? ` · 총 ${show.seasons.length}개 시즌` : ''}
                     </span>
+                    {show.airingLabel ? (
+                      <span className="block truncate text-xs text-primary">{show.airingLabel}</span>
+                    ) : null}
                   </span>
                 </button>
 
@@ -173,6 +177,9 @@ export function FeaturedAdmin() {
                         <p className="truncate text-xs text-muted-foreground">
                           {metaLine(season.year)}
                         </p>
+                        {season.airingLabel ? (
+                          <p className="truncate text-xs text-primary">{season.airingLabel}</p>
+                        ) : null}
                       </div>
 
                       <button

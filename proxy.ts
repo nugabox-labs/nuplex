@@ -38,6 +38,17 @@ export async function proxy(request: NextRequest) {
 
   // --- 관리자 영역 ---------------------------------------------------------
   if (pathname === '/admin' || pathname.startsWith('/admin/') || pathname.startsWith('/api/admin')) {
+    // 연재 동기화만 자동화 토큰을 받는다. 쿠키가 없으면 아래 401 이 라우트보다 먼저라
+    // Bearer 를 여기서 통과시키지 않으면 토큰 검사가 돌지 않는다.
+    // 토큰이 맞는지 보는 일은 라우트만 한다. 다른 /api/admin 은 이 분기를 타지 않는다.
+    if (
+      request.method === 'PUT' &&
+      pathname === '/api/admin/featured/sync' &&
+      (request.headers.get('authorization') ?? '').toLowerCase().startsWith('bearer ')
+    ) {
+      return NextResponse.next()
+    }
+
     const isAdmin = await verifyAdminValue(request.cookies.get(ADMIN_COOKIE)?.value)
 
     if (matches(pathname, ADMIN_PUBLIC_PATHS)) {
