@@ -873,6 +873,47 @@ export async function getFeaturedSeries(): Promise<LibraryItem[]> {
   return items.map((entry) => entry.item)
 }
 
+export interface CatalogEntry {
+  sectionTitle: string
+  type: 'movie' | 'show'
+  title: string
+  originalTitle: string | null
+  year: number | null
+  /** 시리즈의 시즌 수 · 화 수 */
+  childCount: number | null
+  leafCount: number | null
+}
+
+/** 전체 작품 목록. AI 스킬이 한 번에 읽어 "OO 있어?" 를 푼다(docs/MCP.md "스킬"). */
+export async function getCatalog(): Promise<CatalogEntry[]> {
+  const rows = await query<{
+    section_title: string
+    type: 'movie' | 'show'
+    title: string
+    original_title: string | null
+    year: number | null
+    child_count: number | null
+    leaf_count: number | null
+  }>(
+    `SELECT s.title AS section_title, m.type, m.title, m.original_title, m.year,
+            m.child_count, m.leaf_count
+       FROM media_item m JOIN library_section s ON s.id = m.section_id
+      WHERE m.deleted_at IS NULL
+      ORDER BY coalesce(m.title_sort, m.title)`,
+  )
+  return rows
+    .map((row) => ({
+      sectionTitle: row.section_title,
+      type: row.type,
+      title: row.title,
+      originalTitle: row.original_title,
+      year: row.year,
+      childCount: row.child_count,
+      leafCount: row.leaf_count,
+    }))
+    .sort((a, b) => compareSectionTitles(a.sectionTitle, b.sectionTitle))
+}
+
 export interface NewEpisodes {
   showRatingKey: string
   showTitle: string

@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Check, Loader2, X } from 'lucide-react'
+import { Bot, Check, Loader2, X } from 'lucide-react'
 import type { AdminProfile } from '@/lib/profiles'
 import { cn } from '@/lib/utils'
 
@@ -14,8 +14,29 @@ const SOURCE_LABEL: Record<string, string> = {
   server: '접속이력',
 }
 
+/** AI 스킬 개인 링크(docs/MCP.md "스킬"). 켜진 프로필에만 있다. */
+type Row = AdminProfile & { aiLink: string | null }
+
+/** 사람마다 따로 보낼 안내문. 링크가 그 사람 전용이라 한 사람에게 한 통씩 보낸다. */
+function aiGuide(name: string, link: string): string {
+  return [
+    '🤖 AI로 누플렉스 쓰기',
+    '',
+    'ChatGPT나 Claude에 아래 한 줄을 그대로 보내 주세요.',
+    `${link} 를 읽고 누플렉스 스킬을 만들어 줘`,
+    '',
+    'AI가 스킬(또는 기억)을 저장해 주면 끝이에요. 그다음부터는 이렇게 물어보세요.',
+    '· 누플렉스에 ○○ 있어?',
+    '· 누플렉스에 요즘 새로 올라온 거 뭐야?',
+    '· 누플렉스에 ○○ 올려 달라고 신청해 줘 (AI가 준 링크를 누르면 신청서가 채워진 채팅이 열려요)',
+    '',
+    `※ 이 링크는 ${name}님 전용이에요. 다른 사람에게 보내지 말아 주세요.`,
+  ].join('\n')
+}
+
 export function ProfileAdmin() {
-  const [profiles, setProfiles] = useState<AdminProfile[]>([])
+  const [profiles, setProfiles] = useState<Row[]>([])
+  const [copied, setCopied] = useState<number | null>(null)
   const [busy, setBusy] = useState<number | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<number, { name: string; email: string }>>({})
@@ -23,7 +44,7 @@ export function ProfileAdmin() {
   const load = useCallback(async () => {
     const res = await fetch('/api/admin/profiles')
     if (!res.ok) return
-    const data = (await res.json()) as { profiles: AdminProfile[] }
+    const data = (await res.json()) as { profiles: Row[] }
     setProfiles(data.profiles)
     setDrafts(
       Object.fromEntries(
@@ -50,6 +71,13 @@ export function ProfileAdmin() {
       await load()
     }
     setBusy(null)
+  }
+
+  async function copyGuide(profile: Row) {
+    if (!profile.aiLink) return
+    await navigator.clipboard.writeText(aiGuide(profile.name, profile.aiLink))
+    setCopied(profile.id)
+    setTimeout(() => setCopied((id) => (id === profile.id ? null : id)), 2000)
   }
 
   const enabledCount = profiles.filter((p) => p.enabled).length
@@ -125,6 +153,18 @@ export function ProfileAdmin() {
                   className="rounded-md border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm font-semibold text-primary transition hover:bg-primary/20"
                 >
                   저장
+                </button>
+              ) : null}
+
+              {profile.aiLink ? (
+                <button
+                  type="button"
+                  onClick={() => void copyGuide(profile)}
+                  title={profile.aiLink}
+                  className="flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm font-semibold text-muted-foreground transition hover:text-foreground"
+                >
+                  {copied === profile.id ? <Check className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
+                  {copied === profile.id ? '복사됨' : 'AI 안내 복사'}
                 </button>
               ) : null}
 

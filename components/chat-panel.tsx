@@ -101,6 +101,19 @@ export function ChatPanel({ adminSelf = false }: { adminSelf?: boolean }) {
     setOpen(true)
   }, [conversations])
 
+  // AI 스킬이 만든 신청 링크(`/?request=<신청서>`, docs/MCP.md "스킬"). 관리자 방을 신청서가
+  // 채워진 채로 연다. 보내는 건 사람이 누른다 — 링크만으로 메시지가 나가지 않게 한다.
+  const requestFromUrl = useRef(false)
+  useEffect(() => {
+    if (requestFromUrl.current || !admin) return
+    const draft = new URLSearchParams(window.location.search).get('request')?.trim()
+    if (!draft) return
+
+    requestFromUrl.current = true
+    setOpen(true)
+    void openRoom(admin, draft.slice(0, 2000))
+  }, [admin])
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false)
