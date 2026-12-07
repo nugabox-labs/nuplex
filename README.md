@@ -58,5 +58,6 @@ Plex 쪽에서 사람이 해줘야 하는 설정은 [docs/PLEX-SETUP.md](docs/PL
 | [AGENTS.md](AGENTS.md) | 작업 지침 · 프로젝트 사실 · 함정 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 구조와 그렇게 만든 이유 |
 | [docs/SYNC.md](docs/SYNC.md) | 동기화 주기 · 재개 · 삭제 감지 · 이미지 |
+| [docs/FEATURED.md](docs/FEATURED.md) | 홈 연재 줄 동기화 · 방영 문구 · `FEATURED_SYNC_TOKEN` |
 | [docs/PLEX-SETUP.md](docs/PLEX-SETUP.md) | Plex 설정 · 토큰 · 쓰는 엔드포인트 |
 | [docs/SECURITY.md](docs/SECURITY.md) | 비밀번호 · 세션 · 토큰 취급 |

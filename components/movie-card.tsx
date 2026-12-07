@@ -50,6 +50,11 @@ export function MovieCard({ item }: { item: LibraryItem }) {
           <p className={cn('truncate text-xs', item.badge ? 'text-primary' : 'text-muted-foreground')}>
             {item.badge ?? metaLine(item.year, item.genres[0] ?? typeLabel(item.type))}
           </p>
+          {item.airingLabel ? (
+            <p className="truncate text-xs text-muted-foreground" title={item.airingLabel}>
+              {item.airingLabel}
+            </p>
+          ) : null}
         </div>
       </Link>
     </motion.div>

@@ -39,8 +39,8 @@ docs/ 전체를 읽지 말 것.
   사람이 만드는 데이터는 동기화로 복구되지 않는다 — **백업 대상은 이것뿐이다.**
   · `notice` · `notice_target` — 알림
   · `profile` — 표시 이름 · 이메일 보정 · 노출 여부
-  · `featured_series` · `featured_season` — 연재 중인 작품 · 시즌
-    (`database/0005_featured_series.sql` · `database/0012_featured_season.sql`)
+  · `featured_series` · `featured_season` — 연재 중인 작품 · 시즌 · 방영 문구
+    (`database/0005_featured_series.sql` · `database/0012_featured_season.sql` · `database/0019_featured_airing.sql`)
   · `conversation` · `message` · `conversation_read` — 채팅 (`docs/CHAT.md`)
   (`watch_history` 는 Plex 사본이라 여기 없다 — sync 가 다시 받아온다)
   이 목록을 늘리는 테이블(찜 목록 등)을 더 추가하려면 먼저 상의한다.
@@ -52,6 +52,8 @@ docs/ 전체를 읽지 말 것.
   1년 쿠키에 담는다. "나가기" 를 누르기 전까지 다시 묻지 않는다.
 - **관리자 비밀번호는 별개다**(`ADMIN_PASSWORD`). 이메일만 맞히면 들어오는 자리라
   그걸로 알림까지 보낼 수 있으면 안 된다.
+- **연재 동기화 토큰**(`FEATURED_SYNC_TOKEN`)은 `PUT /api/admin/featured/sync` 만 받는다.
+  관리자 쿠키와 둘 중 하나다. 다른 관리자 API 의 인증은 그대로다(`docs/FEATURED.md`).
 - **앱과의 계약을 함부로 깨지 않는다**: `/api/app/*` 와 푸시 페이로드는 구버전 셸도
   쓴다. 필드를 없애지 말고 추가만 한다 — `docs/APP-INTEGRATION.md` §4.
 - **Plex 호출은 sync 워커에서만**: 예외가 없다. 화면도 관리자 라우트도 Plex 를 부르지 않는다.
@@ -161,6 +163,7 @@ sync 워커는 포트를 열지 않는다.
 |---|---|
 | `docs/ARCHITECTURE.md` | 시스템 전체 구성, 컨테이너 경계, 데이터 흐름을 바꿀 때 |
 | `docs/SYNC.md` | 동기화 주기 · 재개 · 삭제 감지 · 이미지 저장을 손댈 때 |
+| `docs/FEATURED.md` | 홈 연재 줄의 자동 동기화 · 방영 문구를 손댈 때 |
 | `docs/PLEX-SETUP.md` | Plex 쪽 설정 · 토큰 발급 · API 엔드포인트를 확인할 때 |
 | `docs/SECURITY.md` | 비밀번호 · 세션 · 공개 범위를 손댈 때 |
 | `docs/NOTICES.md` | 알림 · 관리자 화면 · 프로필별 발송을 손댈 때 |

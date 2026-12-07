@@ -2,6 +2,7 @@ import 'server-only'
 import { db, query, queryOne } from '@/lib/db'
 import { WATCHED_GROUPED_SQL } from '@/lib/watch'
 import { TASTE_PROMPT_VERSION } from '@/lib/ai/taste'
+import { formatAiringLabel } from '@/lib/airing-label'
 
 // 화면이 읽는 유일한 데이터 원천. 여기서 Plex 를 호출하는 일은 없다 —
 // sync 워커가 미리 채워둔 DB 와 로컬 이미지 파일만 본다.
@@ -40,6 +41,11 @@ export interface LibraryItem {
   playType: string
   /** 카드 아래에 한 줄 덧붙일 말. "이어서 보기" 줄과 연재 중인 시즌에서 채운다 */
   badge?: string
+  /**
+   * 연재 카드의 방영 안내. 없으면 포스터와 제목만 보여 준다.
+   * 문구 규칙은 `lib/airing-label.ts`.
+   */
+  airingLabel?: string
   /**
    * 카드를 눌렀을 때 갈 곳. 비어 있으면 `/title/<ratingKey>` 다.
    * 연재 중인 시즌은 `ratingKey` 가 시즌이라 작품 상세로 따로 보내야 한다.
@@ -777,28 +783,47 @@ export async function getTaste(profileId: number): Promise<TasteView | null> {
 // Plex 는 "지금 연재 중인가" 를 모른다. media_item 에 컬럼을 붙이면 sync 가 덮어쓰므로
 // featured_series 에 따로 담는다(database/0005_featured_series.sql).
 
+interface AiringColumns {
+  air_days: string[] | null
+  air_time: string | null
+  channel: string | null
+  schedule_label: string | null
+}
+
+function applyAiring(item: LibraryItem, row: AiringColumns): LibraryItem {
+  const airingLabel = formatAiringLabel({
+    scheduleLabel: row.schedule_label,
+    airDays: row.air_days,
+    airTime: row.air_time,
+    channel: row.channel,
+  })
+  return airingLabel ? { ...item, airingLabel } : item
+}
+
 /** 홈 최상단 줄. 관리자가 켠 작품과 시즌을, 정한 순서대로 섞어서. */
 export async function getFeaturedSeries(): Promise<LibraryItem[]> {
   type Ordered = { sort_order: number; created_at: Date }
+  type FeaturedRow = ItemRow & Ordered & AiringColumns
 
   const [shows, seasons] = await Promise.all([
-    query<ItemRow & Ordered>(
-      `${ITEM_SELECT}
-        JOIN featured_series f ON f.rating_key = m.rating_key
-       WHERE m.deleted_at IS NULL`,
+    query<FeaturedRow>(
+      `SELECT item.*, f.sort_order, f.created_at,
+              f.air_days, f.air_time, f.channel, f.schedule_label
+         FROM (${ITEM_SELECT} WHERE m.deleted_at IS NULL) item
+         JOIN featured_series f ON f.rating_key = item.rating_key`,
     ),
     // 시즌은 작품 정보를 그대로 쓰고 포스터 · 이름만 시즌 것으로 덮는다.
     query<
-      ItemRow &
-        Ordered & {
-          season_rating_key: string
-          season_title: string
-          season_index: number | null
-          season_poster_file: string | null
-          season_first_episode: string | null
-        }
+      FeaturedRow & {
+        season_rating_key: string
+        season_title: string
+        season_index: number | null
+        season_poster_file: string | null
+        season_first_episode: string | null
+      }
     >(
       `SELECT item.*, f.sort_order, f.created_at,
+              f.air_days, f.air_time, f.channel, f.schedule_label,
               se.rating_key AS season_rating_key, se.title AS season_title,
               se.season_index, se.poster_file AS season_poster_file,
               (
@@ -816,23 +841,26 @@ export async function getFeaturedSeries(): Promise<LibraryItem[]> {
   ])
 
   const items = [
-    ...shows.map((row) => ({ row, item: toItem(row) })),
+    ...shows.map((row) => ({ row, item: applyAiring(toItem(row), row) })),
     ...seasons.map((row) => {
       const label = seasonLabel(row.season_title, row.season_index)
       return {
         row,
-        item: {
-          ...toItem(row),
-          // 카드 하나가 시즌 하나다. 링크만 작품 상세로 돌린다.
-          ratingKey: row.season_rating_key,
-          href: `/title/${row.rating_key}`,
-          poster: mediaUrl(row.season_poster_file) ?? mediaUrl(row.poster_file),
-          // 시즌 이름이 "시즌 1" 일 수 있어 작품명은 제목 자리에 그대로 둔다.
-          badge: label,
-          plexUrl: plexDeepLink(row.season_rating_key),
-          playUrl: plexDeepLink(row.season_first_episode ?? row.first_episode_rating_key ?? row.rating_key),
-          playType: row.season_first_episode || row.first_episode_rating_key ? 'episode' : row.type,
-        } satisfies LibraryItem,
+        item: applyAiring(
+          {
+            ...toItem(row),
+            // 카드 하나가 시즌 하나다. 링크만 작품 상세로 돌린다.
+            ratingKey: row.season_rating_key,
+            href: `/title/${row.rating_key}`,
+            poster: mediaUrl(row.season_poster_file) ?? mediaUrl(row.poster_file),
+            // 시즌 이름이 "시즌 1" 일 수 있어 작품명은 제목 자리에 그대로 둔다.
+            badge: label,
+            plexUrl: plexDeepLink(row.season_rating_key),
+            playUrl: plexDeepLink(row.season_first_episode ?? row.first_episode_rating_key ?? row.rating_key),
+            playType: row.season_first_episode || row.first_episode_rating_key ? 'episode' : row.type,
+          },
+          row,
+        ),
       }
     }),
   ]
@@ -851,6 +879,8 @@ export interface AdminSeason {
   year: number | null
   poster: string | null
   featured: boolean
+  /** 동기화가 넣은 방영 문구. 켠 행이 아니면 null. 이 화면에서는 고치지 않는다. */
+  airingLabel: string | null
 }
 
 export interface AdminShow {
@@ -860,6 +890,7 @@ export interface AdminShow {
   poster: string | null
   sectionTitle: string
   featured: boolean
+  airingLabel: string | null
   seasons: AdminSeason[]
 }
 
@@ -873,9 +904,14 @@ export async function listShowsForAdmin(): Promise<AdminShow[]> {
       poster_file: string | null
       section_title: string
       featured: boolean
+      air_days: string[] | null
+      air_time: string | null
+      channel: string | null
+      schedule_label: string | null
     }>(
       `SELECT m.rating_key, m.title, m.year, m.poster_file, s.title AS section_title,
-              (f.rating_key IS NOT NULL) AS featured
+              (f.rating_key IS NOT NULL) AS featured,
+              f.air_days, f.air_time, f.channel, f.schedule_label
          FROM media_item m
          JOIN library_section s ON s.id = m.section_id
          LEFT JOIN featured_series f ON f.rating_key = m.rating_key
@@ -892,9 +928,14 @@ export async function listShowsForAdmin(): Promise<AdminShow[]> {
       poster_file: string | null
       year: number | null
       featured: boolean
+      air_days: string[] | null
+      air_time: string | null
+      channel: string | null
+      schedule_label: string | null
     }>(
       `SELECT se.rating_key, se.show_rating_key, se.title, se.season_index, se.poster_file,
               (f.rating_key IS NOT NULL) AS featured,
+              f.air_days, f.air_time, f.channel, f.schedule_label,
               (
                 SELECT EXTRACT(YEAR FROM min(e.originally_available_at))::int
                   FROM episode e
@@ -916,6 +957,12 @@ export async function listShowsForAdmin(): Promise<AdminShow[]> {
       year: row.year,
       poster: mediaUrl(row.poster_file),
       featured: row.featured,
+      airingLabel: formatAiringLabel({
+        scheduleLabel: row.schedule_label,
+        airDays: row.air_days,
+        airTime: row.air_time,
+        channel: row.channel,
+      }),
     })
     bySeries.set(row.show_rating_key, list)
   }
@@ -927,6 +974,12 @@ export async function listShowsForAdmin(): Promise<AdminShow[]> {
     poster: mediaUrl(row.poster_file),
     sectionTitle: row.section_title,
     featured: row.featured,
+    airingLabel: formatAiringLabel({
+      scheduleLabel: row.schedule_label,
+      airDays: row.air_days,
+      airTime: row.air_time,
+      channel: row.channel,
+    }),
     seasons: bySeries.get(row.rating_key) ?? [],
   }))
 }
