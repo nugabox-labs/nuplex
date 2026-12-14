@@ -242,12 +242,8 @@ async function syncSection(
           `[sync] 섹션 "${section.title}" ${page.offset + index + 1}/${page.totalSize} 진행 중`,
         )
       }
-      const { ratingKey, needsDetail, needsChildren } = await upsertItemShallow(
-        env,
-        sectionId,
-        m,
-        counter,
-      )
+      const { ratingKey, needsDetail, needsChildren, childCount, leafCount } =
+        await upsertItemShallow(env, sectionId, m, counter, { fullPass: kind === 'full' })
       result.itemsUpserted += 1
 
       if (needsDetail) {
@@ -256,7 +252,10 @@ async function syncSection(
       }
 
       if (needsChildren) {
-        result.episodesUpserted += await syncShowChildren(env, ratingKey, counter)
+        result.episodesUpserted += await syncShowChildren(env, ratingKey, counter, {
+          childCount,
+          leafCount,
+        })
       }
 
       // 커서를 촘촘히 옮긴다. 페이지(200건) 단위로만 저장하면 250번째에서 죽었을 때
@@ -304,6 +303,7 @@ async function syncShowChildren(
   env: ReturnType<typeof readPlexEnv>,
   showRatingKey: string,
   counter: ImageCounter,
+  counts: { childCount: number | null; leafCount: number | null },
 ): Promise<number> {
   const boundary = new Date()
 
@@ -331,9 +331,15 @@ async function syncShowChildren(
     [showRatingKey, boundary],
   )
 
+  // 편수 스냅샷은 자식을 다 맞춘 뒤에만 적는다. 목록을 훑을 때 적으면
+  // 시즌 표를 갱신하기 전에 차이가 사라져 다시 받지 않는다.
   await db.query(
-    `UPDATE media_item SET children_synced_at = now() WHERE rating_key = $1`,
-    [showRatingKey],
+    `UPDATE media_item
+        SET children_synced_at = now(),
+            plex_child_count = $2,
+            plex_leaf_count = $3
+      WHERE rating_key = $1`,
+    [showRatingKey, counts.childCount, counts.leafCount],
   )
 
   return episodes.length

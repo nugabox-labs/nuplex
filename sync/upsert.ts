@@ -1,6 +1,7 @@
 import { db, query, queryOne } from '@/lib/db'
 import type { PlexEnv, PlexUser } from '@/lib/plex/client'
 import { createLimiter, saveImage, type ImageKind } from './images'
+import { needsChildren } from './needs-children'
 
 // Plex 응답 한 건을 DB 한 행으로 옮기는 계층. Plex 의 필드 이름과 우리 컬럼 이름을
 // 여기서만 만나게 해서, Plex 응답 모양이 바뀌어도 고칠 곳이 한 군데로 남게 한다.
@@ -56,30 +57,48 @@ export async function upsertSection(section: { key: string; title: string; type:
 
 /**
  * 섹션 목록(/all)에서 온 얕은 항목을 반영한다.
- * 여기서는 Plex 호출을 하지 않는다 — 상세가 필요한지 판단만 하고 돌려준다.
+ * 여기서는 Plex 호출을 하지 않는다 — 상세 · 자식이 필요한지 판단만 하고 돌려준다.
+ *
+ * `fullPass` 는 매일 전체 훑기일 때만 참이다. 7일이 지난 자식 재조회는 거기서만 한다.
  */
 export async function upsertItemShallow(
   env: PlexEnv,
   sectionId: number,
   m: any,
   counter: ImageCounter,
-): Promise<{ ratingKey: string; needsDetail: boolean; needsChildren: boolean }> {
+  options: { fullPass?: boolean; now?: Date } = {},
+): Promise<{
+  ratingKey: string
+  needsDetail: boolean
+  needsChildren: boolean
+  childCount: number | null
+  leafCount: number | null
+}> {
   const ratingKey = String(m.ratingKey)
   const updatedAt = ts(m.updatedAt)
+  const addedAt = ts(m.addedAt)
+  const childCount = num(m.childCount)
+  const leafCount = num(m.leafCount)
 
   const existing = await queryOne<{
     plex_updated_at: Date | null
+    plex_added_at: Date | null
     detail_synced_at: Date | null
     children_synced_at: Date | null
+    plex_child_count: number | null
+    plex_leaf_count: number | null
   }>(
-    `SELECT plex_updated_at, detail_synced_at, children_synced_at
+    `SELECT plex_updated_at, plex_added_at, detail_synced_at, children_synced_at,
+            plex_child_count, plex_leaf_count
        FROM media_item WHERE rating_key = $1`,
     [ratingKey],
   )
 
-  const changed =
-    !existing ||
-    existing.plex_updated_at?.getTime() !== updatedAt?.getTime()
+  // child_count 가 아니라 plex_child_count 와 비교한다. 전자는 이 함수가 곧 덮어써서,
+  // 자식을 안 받은 채 편수만 새 값이 된다.
+  const metadataChanged =
+    !existing || existing.plex_updated_at?.getTime() !== updatedAt?.getTime()
+  const addedAtChanged = !!existing && existing.plex_added_at?.getTime() !== addedAt?.getTime()
 
   const [posterFile, backdropFile] = await Promise.all([
     image(env, 'posters', m.thumb, counter),
@@ -140,20 +159,32 @@ export async function upsertItemShallow(
       num(m.audienceRating),
       text(m.studio),
       date(m.originallyAvailableAt),
-      num(m.childCount),
-      num(m.leafCount),
+      childCount,
+      leafCount,
       posterFile,
       backdropFile,
-      ts(m.addedAt),
+      addedAt,
       updatedAt,
     ],
   )
 
   return {
     ratingKey,
-    needsDetail: changed || !existing?.detail_synced_at,
-    needsChildren:
-      m.type === 'show' && (changed || !existing?.children_synced_at),
+    needsDetail: metadataChanged || !existing?.detail_synced_at,
+    needsChildren: needsChildren({
+      type: m.type === 'show' ? 'show' : String(m.type ?? ''),
+      metadataChanged,
+      addedAtChanged,
+      childrenSyncedAt: existing?.children_synced_at ?? null,
+      syncedChildCount: existing?.plex_child_count ?? null,
+      syncedLeafCount: existing?.plex_leaf_count ?? null,
+      incomingChildCount: childCount,
+      incomingLeafCount: leafCount,
+      fullPass: options.fullPass ?? false,
+      now: options.now ?? new Date(),
+    }),
+    childCount,
+    leafCount,
   }
 }
 

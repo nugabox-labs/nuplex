@@ -9,7 +9,7 @@
     "sync": "tsx sync/run.ts",
     "sync:worker": "tsx sync/worker.ts",
     "lint": "eslint .",
-    "test": "tsx --test lib/airing-label.test.ts lib/featured-sync.test.ts"
+    "test": "tsx --test lib/airing-label.test.ts lib/featured-sync.test.ts sync/needs-children.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",
