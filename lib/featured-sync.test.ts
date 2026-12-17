@@ -123,6 +123,7 @@ describe('제목 맞추기', () => {
       result.disabled.map((entry) => entry.ratingKey),
       ['show-old', 'sea-old'],
     )
+    assert.equal(result.skippedDeletes.length, 0)
   })
 
   it('연도 · 섹션으로 좁히고, 그래도 여러 개면 그 항목만 실패한다', () => {
@@ -136,6 +137,15 @@ describe('제목 맞추기', () => {
     assert.equal(ambiguous.failed[0].reason, '같은 제목의 작품이 2개라 고르지 못했습니다.')
     assert.equal(ambiguous.enabled.length, 1)
     assert.equal(ambiguous.enabled[0].ratingKey, 'show-conan')
+    assert.equal(ambiguous.disabled.length, 0)
+    assert.deepEqual(
+      ambiguous.skippedDeletes.map((entry) => [entry.ratingKey, entry.sortOrder]),
+      [
+        ['show-old', 2],
+        ['sea-old', 3],
+      ],
+    )
+    assert.equal(ambiguous.skippedDeletes.every((entry) => entry.reason.length > 0), true)
 
     const narrowed = plan({
       items: [{ title: '원피스', sectionId: 11 }],
@@ -158,7 +168,14 @@ describe('제목 맞추기', () => {
     assert.equal(result.unresolved[1].reason, '작품은 찾았지만 시즌 99이 없습니다.')
     assert.equal(result.unresolved[1].matchedShow?.ratingKey, 'show-op')
     assert.equal(result.unresolved[2].candidates?.length, 2)
-    assert.equal(result.disabled.length, 2)
+    assert.equal(result.disabled.length, 0)
+    assert.deepEqual(
+      result.skippedDeletes.map((entry) => [entry.ratingKey, entry.sortOrder]),
+      [
+        ['show-old', 3],
+        ['sea-old', 4],
+      ],
+    )
   })
 
   it('시즌이 겹치면 실패하고, 목록에 두 번 나온 항목도 실패한다', () => {
@@ -214,6 +231,60 @@ describe('제목 맞추기', () => {
     assert.equal(result.dryRun, true)
     assert.equal(result.enabled.length, 0)
     assert.equal(result.disabled.length, 2)
+    assert.equal(result.skippedDeletes.length, 0)
+  })
+
+  it('남긴 행은 요청 뒤에 붙고, 서로 간의 순서는 유지한다', () => {
+    const data = snapshot()
+    data.series = [
+      {
+        ratingKey: 'show-old',
+        sortOrder: 0,
+        createdAt: 1,
+        title: '끝난 드라마',
+        year: 2010,
+        sectionId: 3,
+        season: null,
+        airDays: null,
+        airTime: null,
+        channel: null,
+        scheduleLabel: null,
+      },
+    ]
+    data.seasonFeatured = [
+      {
+        ratingKey: 'sea-old',
+        sortOrder: 0,
+        createdAt: 50,
+        title: '끝난 시즌',
+        year: 2011,
+        sectionId: 3,
+        season: 2,
+        airDays: ['월'],
+        airTime: null,
+        channel: null,
+        scheduleLabel: null,
+      },
+    ]
+    const result = plan(
+      {
+        items: [
+          { title: '명탐정 코난', year: 1996, sectionId: 11 },
+          { title: '없는 작품' },
+        ],
+      },
+      data,
+    )
+    assert.equal(result.enabled[0].sortOrder, 0)
+    assert.equal(result.disabled.length, 0)
+    // sort_order 가 같으면 나중에 켠 시즌이 앞이다.
+    assert.deepEqual(
+      result.skippedDeletes.map((entry) => [entry.kind, entry.ratingKey, entry.sortOrder]),
+      [
+        ['season', 'sea-old', 2],
+        ['series', 'show-old', 3],
+      ],
+    )
   })
 })
 
@@ -242,8 +313,41 @@ describe('본문 검증', () => {
 })
 
 describe('쓰기', () => {
-  function fakeDb() {
+  function fakeDb(ambiguous = false) {
     const calls: { text: string; values?: unknown[] }[] = []
+    const shows: Array<{
+      rating_key: string
+      title: string
+      original_title: string | null
+      year: number
+      section_id: number
+    }> = [
+      {
+        rating_key: 'show-op',
+        title: '원피스',
+        original_title: 'ONE PIECE',
+        year: 1999,
+        section_id: 11,
+      },
+    ]
+    if (ambiguous) {
+      shows.push(
+        {
+          rating_key: 'show-op-2',
+          title: '원피스',
+          original_title: 'ONE PIECE',
+          year: 2000,
+          section_id: 12,
+        },
+        {
+          rating_key: 'show-conan',
+          title: '명탐정 코난',
+          original_title: null,
+          year: 1996,
+          section_id: 11,
+        },
+      )
+    }
     const sql: Sql = {
       async query(text, values) {
         calls.push({ text, values })
@@ -272,19 +376,7 @@ describe('쓰기', () => {
             ],
           }
         }
-        if (text.includes('FROM media_item')) {
-          return {
-            rows: [
-              {
-                rating_key: 'show-op',
-                title: '원피스',
-                original_title: 'ONE PIECE',
-                year: 1999,
-                section_id: 11,
-              },
-            ],
-          }
-        }
+        if (text.includes('FROM media_item')) return { rows: shows }
         return { rows: [] }
       },
     }
@@ -304,6 +396,7 @@ describe('쓰기', () => {
     assert.equal(outcome.result.enabled[0].ratingKey, 'sea-op-23')
     assert.equal(outcome.result.enabled[0].airingLabel, '매주 일요일 방영 21:10')
     assert.equal(outcome.result.disabled[0].ratingKey, 'show-old')
+    assert.equal(outcome.result.skippedDeletes.length, 0)
     assert.equal(calls.some((call) => /^\s*(INSERT|DELETE)/i.test(call.text)), false)
     assert.match(calls.at(-1)?.text ?? '', /ROLLBACK/)
   })
@@ -312,6 +405,8 @@ describe('쓰기', () => {
     const { sql, calls } = fakeDb()
     const outcome = await runFeaturedSync(sql, body)
     assert.equal(outcome.status, 200)
+    if (outcome.status !== 200) return
+    assert.equal(outcome.result.skippedDeletes.length, 0)
     const writes = calls.filter((call) => /^\s*(INSERT|DELETE)/i.test(call.text))
     assert.equal(writes.some((call) => call.text.startsWith('DELETE FROM featured_series')), true)
     assert.equal(writes.some((call) => call.text.startsWith('DELETE FROM featured_season')), true)
@@ -319,6 +414,58 @@ describe('쓰기', () => {
     assert.ok(insert)
     assert.deepEqual(insert?.values, ['sea-op-23', 0, ['일'], '21:10', null, null])
     assert.match(calls.at(-1)?.text ?? '', /COMMIT/)
+  })
+
+  it('하나라도 실패하거나 못 찾으면 지우지 않고, dryRun 도 같은 결과를 낸다', async () => {
+    const failedBody = {
+      items: [{ title: '원피스' }, { title: '명탐정 코난', year: 1996, sectionId: 11 }],
+    }
+    const unresolvedBody = {
+      items: [
+        { title: '없는 작품' },
+        { title: '원피스', year: 1999, sectionId: 11, season: 23, airDays: ['일'] },
+      ],
+    }
+
+    const failedDb = fakeDb(true)
+    const failedLive = await runFeaturedSync(failedDb.sql, failedBody)
+    const failedPreview = await runFeaturedSync(fakeDb(true).sql, { ...failedBody, dryRun: true })
+    assert.equal(failedLive.status, 200)
+    assert.equal(failedPreview.status, 200)
+    if (failedLive.status !== 200 || failedPreview.status !== 200) return
+    assert.equal(failedLive.result.failed.length, 1)
+    assert.equal(failedLive.result.disabled.length, 0)
+    assert.equal(failedLive.result.skippedDeletes[0].ratingKey, 'show-old')
+    assert.equal(failedLive.result.enabled[0].ratingKey, 'show-conan')
+    assert.deepEqual(
+      { ...failedLive.result, dryRun: true },
+      failedPreview.result,
+    )
+    assert.equal(failedDb.calls.some((call) => call.text.startsWith('DELETE')), false)
+    assert.equal(failedPreview.result.dryRun, true)
+    const failedPreviewCalls = fakeDb(true)
+    await runFeaturedSync(failedPreviewCalls.sql, { ...failedBody, dryRun: true })
+    assert.equal(failedPreviewCalls.calls.some((call) => /^\s*(INSERT|DELETE)/i.test(call.text)), false)
+
+    const missingDb = fakeDb(false)
+    const missingLive = await runFeaturedSync(missingDb.sql, unresolvedBody)
+    const missingPreview = await runFeaturedSync(fakeDb(false).sql, { ...unresolvedBody, dryRun: true })
+    assert.equal(missingLive.status, 200)
+    assert.equal(missingPreview.status, 200)
+    if (missingLive.status !== 200 || missingPreview.status !== 200) return
+    assert.equal(missingLive.result.unresolved.length, 1)
+    assert.equal(missingLive.result.disabled.length, 0)
+    assert.deepEqual(missingLive.result.skippedDeletes.map((entry) => entry.ratingKey), ['show-old'])
+    assert.equal(missingLive.result.enabled[0].ratingKey, 'sea-op-23')
+    assert.deepEqual({ ...missingLive.result, dryRun: true }, missingPreview.result)
+    assert.equal(missingDb.calls.some((call) => call.text.startsWith('DELETE')), false)
+    assert.equal(
+      missingDb.calls.some((call) => call.text.startsWith('INSERT INTO featured_season')),
+      true,
+    )
+    const missingPreviewCalls = fakeDb(false)
+    await runFeaturedSync(missingPreviewCalls.sql, { ...unresolvedBody, dryRun: true })
+    assert.equal(missingPreviewCalls.calls.some((call) => /^\s*(INSERT|DELETE)/i.test(call.text)), false)
   })
 
   it('형식이 틀리면 트랜잭션을 열지 않는다', async () => {

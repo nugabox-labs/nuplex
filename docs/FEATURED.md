@@ -86,12 +86,13 @@ Bearer 호출은 프로필 쿠키가 없어도 된다. 토큰이 틀리면 401 `
 4. 후보가 0 이면 그 항목은 `unresolved`. 2 개 이상이면 `failed`. 나머지는 계속한다.
 5. `season` 이 있으면 그 작품의 `season_index` 가 같은 시즌을 찾는다. 없으면 `unresolved`(작품 행으로 바꾸지 않는다). 둘 이상이면 `failed`.
 6. 같은 작품 또는 같은 시즌이 목록에 두 번 나오면 뒤의 항목은 `failed`.
-7. 맞은 항목만 원하는 상태로 본다. 배열 인덱스가 `sort_order` 다(0 이 맨 앞). 두 표가 이 순서로 섞여 홈에 나온다.
-8. 원하는 상태에 없는 기존 행은 지운다. 방영 문구가 빠졌으면 그 칸은 NULL 이 된다.
-9. 쓰기는 한 트랜잭션이다. `dryRun: true` 면 계산 뒤 롤백한다.
+7. 맞은 항목만 원하는 상태로 본다. 그 항목의 `sort_order` 는 요청 배열 인덱스다(0 이 맨 앞). 작품 행과 시즌 행이 이 숫자로 섞여 홈에 나온다.
+8. `failed` 와 `unresolved` 가 모두 비어 있을 때만, 원하는 상태에 없는 기존 행을 지운다. 방영 문구를 빼면 그 칸은 NULL 이 된다.
+9. 하나라도 `failed` 또는 `unresolved` 이면 삭제는 하지 않는다. 맞은 항목의 추가 · 수정 · `sort_order` 는 그대로 적용한다. 남긴 행은 요청 길이 다음 번호부터 붙인다. 남긴 행끼리의 순서는 바꾸지 않는다. 지금 홈과 같이 `sort_order` 가 작은 것이 앞이고, 같으면 나중에 켠 행이 앞이다.
+10. 쓰기는 한 트랜잭션이다. `dryRun: true` 면 계산만 하고 롤백하므로 응답 내용은 같다.
 
 제목은 있는데 연도 · 섹션이 어긋나면 `unresolved` 이고, `candidates` 에 걸러지기 전의 작품을 담는다.
-실패한 항목의 기존 행은 "원하는 상태"에 없으므로 **지워진다.** 오타가 줄을 비울 수 있다. 먼저 `dryRun: true` 로 본다.
+맞추지 못한 항목이 있으면 기존 행은 `skippedDeletes` 로 보고만 하고 지우지 않는다. 전부 맞았을 때 지워질 행은 `disabled` 에 있다.
 
 관리 화면에서 체크를 끄면 그 행(문구 포함)이 지워진다. 다시 켜면 문구는 없고, 다음 동기화가 목록에 그 작품이 있을 때만 돌아온다. 체크 화면은 문구를 고치지 않는다.
 
@@ -121,7 +122,8 @@ Bearer 호출은 프로필 쿠키가 없어도 된다. 토큰이 틀리면 401 `
     }
   ],
   "unchanged": [],
-  "disabled": [
+  "disabled": [],
+  "skippedDeletes": [
     {
       "kind": "series",
       "ratingKey": "999",
@@ -129,12 +131,13 @@ Bearer 호출은 프로필 쿠키가 없어도 된다. 토큰이 틀리면 401 `
       "year": 2010,
       "sectionId": 3,
       "season": null,
-      "sortOrder": 0,
+      "sortOrder": 5,
       "airDays": null,
       "airTime": null,
       "channel": null,
       "scheduleLabel": null,
-      "airingLabel": null
+      "airingLabel": null,
+      "reason": "요청 중 맞추지 못한 항목이 있어 이 행은 지우지 않았습니다."
     }
   ],
   "failed": [
@@ -174,9 +177,12 @@ Bearer 호출은 프로필 쿠키가 없어도 된다. 토큰이 틀리면 401 `
 |---|---|
 | `enabled` | 새로 넣거나 `sort_order` · 방영 문구가 바뀐 항목. `action` 은 `insert` 또는 `update` |
 | `unchanged` | 이미 같고 순서 · 문구도 같은 항목 |
-| `disabled` | 이번 목록에 없어 지운(또는 dryRun 이면 지울) 행 |
+| `disabled` | 전부 맞아서 지운 행. 맞추지 못한 항목이 있으면 `[]` |
+| `skippedDeletes` | 지웠어야 하나 남긴 행. 모양은 `disabled` 와 같고 `reason` 이 붙는다. `sortOrder` 는 요청 뒤에 붙인 뒤의 순서. 전부 맞으면 `[]` |
 | `failed` | 후보가 둘 이상이거나 목록 안에서 같은 행이 다시 나온 항목 |
 | `unresolved` | 작품 또는 시즌을 찾지 못한 항목 |
+
+위의 응답 예는 요청이 5개(`sortOrder` 0 인 맞은 항목, 그리고 실패한 항목)라서 남긴 행의 `sortOrder` 가 5 다. 요청이 전부 맞으면 `skippedDeletes` 는 빈 배열이고, 같은 행이 `disabled` 에 들어간다.
 
 `kind` 가 `series` 이면 `ratingKey` 는 작품 키이고 `showRatingKey` 와 같다.
 `season` 이면 `ratingKey` 는 시즌 키이고 `showRatingKey` 는 작품 키이다.
