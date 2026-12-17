@@ -184,6 +184,8 @@ Bearer 호출은 프로필 쿠키가 없어도 된다. 토큰이 틀리면 401 `
 
 시즌 후보가 겹치면 `failed.candidates[].kind` 가 `season` 이다(`ratingKey`, `title`, `season`, `showRatingKey`).
 
+시즌 번호가 없으면 `unresolved.reason` 에 맞춘 작품의 `rating_key` · 제목과, 그 작품에 들어 있는 시즌을 적는다. 시즌은 `season_index` · 제목 · 삭제 여부 순이고, 번호가 없으면 `번호 없음` 이다. 같은 목록이 `unresolved.foundSeasons` 다(`ratingKey`, `seasonIndex`, `title`, `deleted`). 삭제된 시즌은 고르지 않고 이유에만 나온다. `matchedShow.ratingKey` 가 그 작품 키다.
+
 ### curl
 
 토큰은 `.env` 의 값으로 바꾼다. 운영에 쓰기 전에 `dryRun` 을 `true` 로 한 번 본다.

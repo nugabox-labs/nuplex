@@ -85,6 +85,8 @@ export interface SeasonRow {
   showRatingKey: string
   seasonIndex: number | null
   title: string
+  /** 소프트 삭제. 맞출 때는 빼고, 시즌을 못 찾았을 때 이유에만 보여 준다. */
+  deleted?: boolean
 }
 
 export interface CurrentRow extends AiringFields {
@@ -161,6 +163,13 @@ export interface FailedEntry {
   candidates: MatchCandidate[]
 }
 
+export interface FoundSeason {
+  ratingKey: string
+  seasonIndex: number | null
+  title: string
+  deleted: boolean
+}
+
 export interface UnresolvedEntry {
   index: number
   title: string
@@ -169,6 +178,8 @@ export interface UnresolvedEntry {
   season: number | null
   reason: string
   matchedShow?: { ratingKey: string; title: string; year: number | null; sectionId: number }
+  /** 작품은 맞았는데 그 번호의 시즌이 없을 때. 삭제된 행도 포함한다. */
+  foundSeasons?: FoundSeason[]
   candidates?: ShowCandidate[]
 }
 
@@ -229,6 +240,31 @@ function sameAiring(a: AiringFields, b: AiringFields): boolean {
     a.scheduleLabel === b.scheduleLabel &&
     (a.airDays ?? []).join('\0') === (b.airDays ?? []).join('\0')
   )
+}
+
+function seasonDigest(season: SeasonRow): string {
+  const index = season.seasonIndex === null ? '번호 없음' : String(season.seasonIndex)
+  const parts = [index]
+  const title = season.title.trim()
+  if (title) parts.push(title)
+  if (season.deleted) parts.push('삭제됨')
+  return parts.join(' · ')
+}
+
+function missingSeasonReason(show: ShowRow, seasonNumber: number, found: SeasonRow[]): string {
+  const who = `작품 ${show.ratingKey} (${show.title})`
+  const head = `작품은 찾았지만 시즌 ${seasonNumber}이 없습니다.`
+  if (found.length === 0) return `${head} ${who} 에는 시즌이 없습니다.`
+  return `${head} ${who} 의 시즌: ${found.map(seasonDigest).join(', ')}.`
+}
+
+function foundSeason(season: SeasonRow): FoundSeason {
+  return {
+    ratingKey: season.ratingKey,
+    seasonIndex: season.seasonIndex,
+    title: season.title,
+    deleted: season.deleted === true,
+  }
 }
 
 function showCandidate(show: ShowRow): ShowCandidate {
@@ -471,21 +507,21 @@ function locate(item: SyncItem, shows: ShowRow[], seasons: SeasonRow[]):
     }
   }
 
-  const hits = seasons.filter(
-    (season) => season.showRatingKey === show.ratingKey && season.seasonIndex === item.season,
-  )
+  const ofShow = seasons.filter((season) => season.showRatingKey === show.ratingKey)
+  const hits = ofShow.filter((season) => !season.deleted && season.seasonIndex === item.season)
   if (hits.length === 0) {
     return {
       ok: false,
       unresolved: {
         ...base,
-        reason: `작품은 찾았지만 시즌 ${item.season}이 없습니다.`,
+        reason: missingSeasonReason(show, item.season, ofShow),
         matchedShow: {
           ratingKey: show.ratingKey,
           title: show.title,
           year: show.year,
           sectionId: show.sectionId,
         },
+        foundSeasons: ofShow.map(foundSeason),
       },
     }
   }
@@ -719,9 +755,9 @@ async function loadSnapshot(client: Sql): Promise<Snapshot> {
         ORDER BY rating_key`,
     ),
     client.query(
-      `SELECT rating_key, show_rating_key, season_index, title
+      `SELECT rating_key, show_rating_key, season_index, title,
+              (deleted_at IS NOT NULL) AS deleted
          FROM season
-        WHERE deleted_at IS NULL
         ORDER BY show_rating_key, season_index NULLS LAST, rating_key`,
     ),
     client.query(
@@ -752,6 +788,7 @@ async function loadSnapshot(client: Sql): Promise<Snapshot> {
       showRatingKey: String(row.show_rating_key),
       seasonIndex: asInt(row.season_index),
       title: typeof row.title === 'string' ? row.title : '',
+      deleted: row.deleted === true,
     })),
     series: rowsOf(series).map((row) => mapCurrent(row, null)),
     seasonFeatured: rowsOf(seasonFeatured).map((row) => mapCurrent(row, asInt(row.season_index))),
